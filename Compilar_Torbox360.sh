@@ -9,8 +9,8 @@ done
 rm -f Torbox360.spec
 eval /ucrt64/bin/python -m PyInstaller --noconfirm --onefile --windowed \
     --name "Torbox360" \
-    --icon="C:/Torbox/Icons/torbox_orbe.ico" \
-    --add-data="C:/Torbox/Icons\;Icons" \
+    --icon="C:/ISOTORBOX360/Icons/torbox_orbe.ico" \
+    --add-data="C:/ISOTORBOX360/Icons\;Icons" \
     $SDL_BINS --collect-all pygame --collect-all PIL torbox360.py
 cp -f dist/Torbox360.exe ./Torbox360.exe
 ie4uinit.exe -show 2>/dev/null || true
