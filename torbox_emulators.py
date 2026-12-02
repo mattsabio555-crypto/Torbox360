@@ -404,6 +404,7 @@ def native_file_dialog(mode: str, initial: Path, hwnd=None) -> Optional[str]:
         filters = {
             "exe": "Ejecutables (*.exe)\0*.exe\0",
             "image": "Imágenes\0*.png;*.jpg;*.jpeg;*.webp;*.bmp\0",
+            "wallpaper": "Fondos (imágenes, GIF, MP4)\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4\0",  # [v6.0-wallpapers]
             "core": "Núcleos de RetroArch (*.dll)\0*.dll\0",
         }
         filter_buffer = ctypes.create_unicode_buffer(filters[mode] + "\0")
@@ -966,6 +967,10 @@ class EmulatorManager:
             self._pop(sound=False)
 
     def _apply_path(self, wizard, field, path: str):
+        callback = wizard.get("callback")  # [v6.0-wallpapers]
+        if callback is not None:
+            callback(path)
+            return
         draft = wizard["draft"]
         draft[field] = to_portable(path, self.host.base_dir)
         if field == "exe":
@@ -1119,7 +1124,9 @@ class EmulatorManager:
             screen["entries"] = self._places()
             return
         mode = screen["mode"]
-        wanted = {"exe": {".exe"}, "image": IMAGE_EXTENSIONS, "core": {".dll"}, "dir": set()}[mode]
+        wanted = {"exe": {".exe"}, "image": IMAGE_EXTENSIONS, "core": {".dll"},
+                  "dir": set(),  # [v6.0-wallpapers]
+                  "wallpaper": {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4"}}[mode]
         dirs, files = [], []
         try:
             with os.scandir(folder) as iterator:
@@ -1234,7 +1241,9 @@ class EmulatorManager:
         titles = {
             "wizard": "Editar emulador" if screen.get("editing") else "Agregar emulador",
             "browse": {"exe": "Elegí el ejecutable", "dir": "Elegí la carpeta de juegos",
-                       "image": "Elegí la portada", "core": "Elegí el núcleo"}.get(screen.get("mode")),
+                       "image": "Elegí la portada", "core": "Elegí el núcleo",
+                       "wallpaper": "Elegí el fondo (imagen, GIF o MP4)",  # [v6.0-wallpapers]
+                       }.get(screen.get("mode")),
             "keyboard": "Nombre del emulador", "delete": "¿Quitar emulador?",
             "roms": screen.get("title"), "menu": screen.get("title"),
         }

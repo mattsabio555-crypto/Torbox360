@@ -115,6 +115,7 @@ def find_xenia_exe() -> Path:
 # -----------------------------------------------------------------------------
 # AJUSTES PERSISTENTES (torbox_settings.json junto al programa) Y USUARIOS.
 # -----------------------------------------------------------------------------
+import torbox_wallpapers  # [v6.0-wallpapers]
 SETTINGS_FILE = BASE_DIR / "torbox_settings.json"
 DEFAULT_PROFILE = "Tormer360"
 MAX_NAME_LEN = 16
@@ -166,6 +167,7 @@ def default_settings() -> dict:
         "avatars": {},
         "cover_cache": {},
         "custom_emulators": [],
+        "custom_wallpaper": "", "wallpaper_dim": 45,  # [v6.0-wallpapers]
     }
 
 
@@ -236,6 +238,7 @@ def load_settings() -> dict:
     data["custom_emulators"] = torbox_emulators.sanitize_emulators(
         raw.get("custom_emulators")
     )
+    torbox_wallpapers.sanitize_settings(raw, data)  # [v6.0-wallpapers]
     return data
 
 
@@ -4008,6 +4011,8 @@ def draw_status_icon(screen, kind, cx, cy, radius, now, scale):
 
 
 def _wifi_status_color(kind):
+    if globals().get("ACTIVE_THEME") == "spider_red":
+        return {"ok": WHITE, "err": (255, 210, 120), "busy": WHITE}.get(kind, (235, 235, 240))
     return {"ok": GREEN, "err": ERROR_RED, "busy": WHITE}.get(kind, MUTED)
 
 
@@ -4457,11 +4462,23 @@ def draw_achievement_banner(screen, fonts, toast, scale):
     screen.blit(panel, rect.topleft)
 
 
+def draw_themed_background(surface, now, scale, animate=True):  # [v6.0-wallpapers]
+    """Fondo personalizado (torbox_wallpapers) o, si no hay, el topográfico."""
+    manager = torbox_wallpapers.ACTIVE
+    if manager is not None:
+        try:
+            if manager.draw(surface, scale, animate):
+                return
+        except Exception:
+            pass
+    draw_topographic_background(surface, now, scale)
+
+
 def draw_game_gallery(screen, fonts, scale, games, selected_index, cover_images,
                       user_name, gamerscore, internet_ok=False, controller_connected=False):
     """Galería de ocho títulos por página, navegable desde teclado o gamepad."""
     width, height = screen.get_size()
-    draw_topographic_background(screen, time.monotonic() * 0.22, scale)
+    draw_themed_background(screen, time.monotonic() * 0.22, scale)  # [v6.0-wallpapers]
     draw_profile_hud(screen, fonts, internet_ok, controller_connected, scale,
                      "carousel", 0, user_name, None, gamerscore)
     title_font = fonts["notice_title"]
@@ -4525,7 +4542,7 @@ def draw_dashboard(
     wifi_tip=None,
 ):
     width, height = screen.get_size()
-    draw_topographic_background(screen, now if animate else 0.0, scale)
+    draw_themed_background(screen, now if animate else 0.0, scale, animate)  # [v6.0-wallpapers]
     draw_profile_hud(screen, fonts, internet_ok, controller_connected, scale,
                      focus_area, top_index, user_name, avatar, gamerscore, wifi_tip)
 
@@ -5631,6 +5648,26 @@ def main():
     ))
     items = emulators.merge_cards(items)
     emulators.sync_images(cover_images)
+    # ------------------------------------------------------------------
+    # FONDOS PERSONALIZADOS v6.0 (torbox_wallpapers.py)  [v6.0-wallpapers]
+    # ------------------------------------------------------------------
+    wallpapers = torbox_wallpapers.WallpaperManager(
+        settings=settings, base_dir=BASE_DIR,
+        save=lambda: save_settings(settings), notify=emu_notify,
+    )
+    torbox_wallpapers.ACTIVE = wallpapers
+    atexit.register(wallpapers.close)
+
+    def wallpaper_action(action):
+        if action == "wallpaper_pick":
+            wallpapers.open_picker(emulators)   # explorador con mando/teclado/mouse
+        elif action == "wallpaper_clear":
+            wallpapers.clear()
+            emu_play("confirm")
+        elif action == "wallpaper_dim":
+            wallpapers.change_dim(1, True)
+            emu_play("move")
+
 
     def apply_cover_image(event):
         _, cache_key, image_data = event
@@ -6307,6 +6344,9 @@ def main():
             return [
                 ("Intro de inicio", yes_no(s["show_intro"]), "show_intro", True),
                 ("Fondo animado", yes_no(s["animated_bg"]), "animated_bg", True),
+                ("Fondo personalizado", wallpapers.label(), "wallpaper_pick", False),
+                ("Brillo del velo", str(s.get("wallpaper_dim", 45)) + "%", "wallpaper_dim", True),
+                ("Quitar fondo personalizado", "", "wallpaper_clear", False),
                 ("Límite de FPS", str(s["fps_limit"]), "fps_limit", True),
                 ("FPS de depuración", yes_no(s.get("debug_fps", False)), "debug_fps", True),
                 ("Volver", "", "back", False),
@@ -6365,7 +6405,13 @@ def main():
         except Exception:
             pass
 
-    def settings_change(action, direction, wrap=False):
+    def settings_change(action, direction, wrap=False):  # [v6.0-wallpapers]
+        if action == "wallpaper_dim":
+            wallpapers.change_dim(direction, wrap)
+            return None
+        return _settings_change_v59(action, direction, wrap)
+
+    def _settings_change_v59(action, direction, wrap=False):
         global PROFILE_ACCENT
         if wrap and action in ("volume", "sfx_volume", "music_volume", "stick"):
             return  # ENTER no hace nada en los deslizadores; se usan IZQ / DER
@@ -6454,7 +6500,18 @@ def main():
         textinput = {"title": title, "text": text, "mode": mode,
                      "row": 0, "col": 0, "shift": not text}
 
-    def settings_activate():
+    def settings_activate():  # [v6.0-wallpapers]
+        if settings_ui is not None:
+            try:
+                _wp_action = settings_rows(settings_ui["page"])[settings_ui["index"]][2]
+            except Exception:
+                _wp_action = None
+            if _wp_action in ("wallpaper_pick", "wallpaper_clear", "wallpaper_dim"):
+                wallpaper_action(_wp_action)
+                return None
+        return _settings_activate_v59()
+
+    def _settings_activate_v59():
         nonlocal notice, confirm
         rows = settings_rows(settings_ui["page"])
         label, value, action, adjustable = rows[settings_ui["index"]]
